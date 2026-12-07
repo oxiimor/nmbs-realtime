@@ -3,7 +3,7 @@ name: NMBS ophalen
 
 on:
   schedule:
-    - cron: "*/15 * * * *"   # elke 15 minuten (tijd in UTC)
+    - cron: "7,22,37,52 * * * *"   # elke 15 minuten, buiten de drukke minuten (tijd in UTC)
   workflow_dispatch:          # knop "Run workflow" om handmatig te testen
 
 permissions:
