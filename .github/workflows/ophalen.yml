@@ -1,0 +1,41 @@
+# Haalt om de 15 minuten de NMBS realtime-data op en bewaart ze in deze repository.
+name: NMBS ophalen
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # elke 15 minuten (tijd in UTC)
+  workflow_dispatch:          # knop "Run workflow" om handmatig te testen
+
+permissions:
+  contents: write             # nodig om de JSON-bestanden te bewaren
+
+concurrency:
+  group: ophalen              # nooit twee runs tegelijk
+  cancel-in-progress: false
+
+jobs:
+  ophalen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pakketten installeren
+        run: pip install requests
+
+      - name: Ophalen
+        env:
+          NMBS_SUBSCRIPTION_KEY: ${{ secrets.NMBS_SUBSCRIPTION_KEY }}
+        run: python fetch_realtime.py
+
+      - name: Bewaren in de repository
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add data/realtime
+          git commit -m "momentopname $(date -u +%Y%m%dT%H%MZ)" || exit 0
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
