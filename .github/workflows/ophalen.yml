@@ -1,22 +1,28 @@
-# Haalt om de 15 minuten de NMBS realtime-data op en bewaart ze in deze repository.
+# Haalt de NMBS realtime-data op en bewaart ze in deze repository.
+#
+# Werking: één run blijft ongeveer 6 uur lopen en haalt elke 15 minuten
+# een momentopname op. Op het einde start de run zelf een nieuwe run.
+# Zo loopt het ophalen dag en nacht door, zonder laptop.
+# Stoppen: Actions -> NMBS ophalen -> ... -> Disable workflow.
 name: NMBS ophalen
 
 on:
+  workflow_dispatch:            # handmatig starten, en zo start de run zichzelf opnieuw
   schedule:
-    - cron: "7,22,37,52 * * * *"   # elke 15 minuten, buiten de drukke minuten (tijd in UTC)
-  workflow_dispatch:          # knop "Run workflow" om handmatig te testen
+    - cron: "11 */3 * * *"      # reserve: herstart de lus als de ketting ooit breekt (UTC)
 
 permissions:
-  contents: write             # nodig om de JSON-bestanden te bewaren
+  contents: write               # momentopnames bewaren
+  actions: write                # zichzelf opnieuw starten
 
 concurrency:
-  group: ophalen              # nooit twee runs tegelijk
+  group: ophalen                # nooit twee lussen tegelijk; een nieuwe wacht tot de vorige klaar is
   cancel-in-progress: false
 
 jobs:
   ophalen:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355        # GitHub-maximum is 360 minuten
     steps:
       - uses: actions/checkout@v4
 
@@ -27,15 +33,28 @@ jobs:
       - name: Pakketten installeren
         run: pip install requests
 
-      - name: Ophalen
+      - name: Elke 15 minuten ophalen (23 keer, ongeveer 5u45)
         env:
           NMBS_SUBSCRIPTION_KEY: ${{ secrets.NMBS_SUBSCRIPTION_KEY }}
-        run: python fetch_realtime.py
-
-      - name: Bewaren in de repository
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
-          git add data/realtime
-          git commit -m "momentopname $(date -u +%Y%m%dT%H%MZ)" || exit 0
-          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          for i in $(seq 1 23); do
+            start=$(date +%s)
+            echo "--- ronde $i om $(date -u +%H:%M) UTC"
+            python fetch_realtime.py || echo "[fout] ophalen mislukt, volgende ronde probeert opnieuw"
+            git add data/realtime
+            if git commit -q -m "momentopname $(date -u +%Y%m%dT%H%MZ)"; then
+              for t in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+            fi
+            if [ "$i" -lt 23 ]; then
+              wacht=$(( 900 - ($(date +%s) - start) ))
+              [ "$wacht" -gt 0 ] && sleep "$wacht"
+            fi
+          done
+
+      - name: Nieuwe run starten
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ophalen.yml --ref main --repo "$GITHUB_REPOSITORY"
